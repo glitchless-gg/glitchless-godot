@@ -1,11 +1,11 @@
 # Glitchless for Godot
 
-**Coding agents can build a game. They can't see anyone play it. Glitchless lets them.**
+**Coding agents can build a game. They don't know how anyone plays it. Glitchless tells them.**
 
 Glitchless is game observability for coding agents. This addon times every frame on every player's device and names
 each hitch's likely cause, groups errors and crashes with what the player did just before, and shows where players
 quit. Your coding agent (Claude Code, Codex, Cursor) reads it over MCP and fixes the next build. For Godot 4.5 and
-later; this is version 0.7.0.
+later; this is version 0.7.1.
 
 This repository is the addon alone, copied from [glitchless-gg/glitchless](https://github.com/glitchless-gg/glitchless) at each release so the Godot
 Asset Library can install it. Report issues and send changes there.
