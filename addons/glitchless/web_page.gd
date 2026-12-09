@@ -142,8 +142,12 @@ static func address() -> Variant:
 
 ## address() from the page's location.origin, location.pathname and
 ## document.referrer. Never a query string or a fragment (they can carry a
-## player's tokens), and of the referrer only its origin.
+## player's tokens), never a file:// local path (which can carry an OS user
+## name), and of the referrer only its origin.
 static func address_of(page_origin: String, path: String, referrer: String) -> Dictionary:
+	var low := page_origin.to_lower()
+	if low == "null" or low.begins_with("file:"):
+		return {"url": "file:", "referrer": origin_of(referrer)}
 	var cut := path.find("?")
 	var fragment := path.find("#")
 	if fragment >= 0 and (cut < 0 or fragment < cut):
@@ -348,9 +352,9 @@ func listen(on_page: Callable) -> void:
 		if not args.is_empty() and args[0] != null and args[0].persisted == true:
 			on_page.call(RESTORED))
 	# A window behind another, or in the background, can be throttled to a frame every half second or second while
-	# document.visibilityState still says "visible", so nothing is timed from blur to focus. (The browser SDK only
-	# skips the frame that spans one, packages/sdk/src/core.js.) In a frame (itch.io, a Reddit post) this is the
-	# frame's own window, which has focus once the player clicks or taps into the game.
+	# document.visibilityState still says "visible", so nothing is timed from blur to focus. (The browser SDK does the
+	# same, packages/sdk/src/core.js, and also takes a click without focus.) In a frame (itch.io, a Reddit post) this
+	# is the frame's own window, which has focus once the player clicks or taps into the game.
 	var blur := JavaScriptBridge.create_callback(func(_args: Array) -> void:
 		on_page.call(BLURRED))
 	var focus := JavaScriptBridge.create_callback(func(_args: Array) -> void:

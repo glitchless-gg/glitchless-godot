@@ -35,13 +35,14 @@ The addon uses no `class_name`, so it adds no global names and works in a projec
 
 ```gdscript
 func _ready() -> void:
-	Glitchless.init("starlift", "", "prod", "https://glitchless.example.com")  # "" = the Steam build, else application/config/version
+	# "" = the Steam build, else application/config/version; client_token is the game's public gl_pub_ token
+	Glitchless.init("starlift", "", "prod", "https://glitchless.example.com", {"client_token": "gl_pub_…"})
 
 Glitchless.level_start("voyage_3")
 Glitchless.level_complete("voyage_3", score)          # duration measured since level_start
 Glitchless.level_fail("voyage_3", "lost")              # lost it: died, ran out of time
 Glitchless.level_abandon("voyage_3")                  # left it: home, restart, a menu. Never a fail
-Glitchless.death(pos.x, pos.y, "meteor")              # the place is sent only when positions are on
+Glitchless.death(pos.x, pos.y, "meteor")              # the place only with positions on: full mode, or "positions": true
 Glitchless.track("play", "endless")                   # one word, a number, or a dictionary
 Glitchless.set_context({"blocks": blocks.size()})     # at the end of the frame's work
 Glitchless.set_position(player.position)              # ignored unless positions are on
@@ -54,6 +55,7 @@ Glitchless.set_properties({"mode": "squads", "rank": "gold"})  # what holds for 
 Glitchless.level_start("pit_80", {"tier": "pit_80", "party_size": 3})  # an attempt with its attributes
 Glitchless.set_group("match", match_id)               # every event until set_group("match", null) carries it
 Glitchless.set_zone("ashen_wastes")                   # where the player is in an open world
+Glitchless.pause_timing(true)                         # no player watches these frames (an idle screen); false to time again
 Glitchless.set_enabled(on)                            # the player's "Share performance data" setting
 Glitchless.is_enabled()                               # true while this build sends and the player hasn't turned it off
 ```
@@ -66,8 +68,12 @@ event over time, breaks it down by attribute and builds funnels between events, 
 pages designed by your coding agent with `glitchless_set_dashboard`) shows the ones that matter. Attributes are strings, numbers or
 booleans, at most 12 per event.
 
+### Purchases
+
 Purchases have one convention in every Glitchless SDK:
 `Glitchless.track("purchase", {"amount": 4.99, "currency": "USD", "item": "gems_500"})`. Send it when the store confirms the purchase, with `amount` a number in the currency's units (4.99, not 499) and `currency` the ISO code the store charged in. Boards add the amounts up into revenue, revenue per player and revenue by item, in the game's one currency: purchases in another are listed as left out, not added in. Never send receipts, order ids or payment details. A purchase made in a TestFlight or development install on iOS, or in an Android debug build, is a sandbox purchase: the SDK adds `sandbox: true` to it (to an event named `purchase`, or any with a `currency`), and boards count it but never add it into revenue. In an Android release build, pass `sandbox: true` yourself when the billing library says the purchase was a test one (RevenueCat's `isSandbox`).
+
+### `init` options
 
 `init(service, version, env, intake, options)` options. Every one is optional.
 
@@ -143,6 +149,8 @@ func _on_share_toggled(on: bool) -> void:
 	Settings.save()
 	Glitchless.set_enabled(on)
 ```
+
+#### What the switch does
 
 - **The choice is kept on the device**, as `on` or `off` in `user://glitchless/enabled`, and the autoload reads it before the first frame of every launch. A player who turned it off sends nothing from the start of the next launch, even though the game reads its own settings after Glitchless starts, and a batch an earlier launch left in the outbox is deleted unread. The file is written only once the game calls `set_enabled`, in every privacy mode.
 - **A call that changes nothing does nothing**, so the game can also pass its own saved setting each time it starts: `Glitchless.set_enabled(Settings.share_performance_data)`.
@@ -281,13 +289,19 @@ These go after `--` on the command line, like the games' own debug flags. A web 
 | `--glitchless-server` | report as the game's [dedicated server](#dedicated-servers) (a bare `--server` does too) |
 | `--glitchless-debug` | print what is sent |
 
+A run with any of these flags, which is how an agent runs the game, sends through the proxy the environment names when there is one: `HTTPS_PROXY` (or `HTTP_PROXY` for an `http://` server), trusting the certificates in `SSL_CERT_FILE` (else `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` or `NODE_EXTRA_CA_CERTS`) when the proxy signs HTTPS itself, as cloud sandboxes' proxies do. Godot's own requests read none of these. Those certificates are the only ones trusted on the way through it. A server on this machine and hosts in `NO_PROXY` go direct, and so does a proxy Godot can't use: one that wants a password, or one reached by `https://` or SOCKS. A player's build, run without the flags, never uses a proxy.
+
 ## For agents: `--glitchless-measure`
 
 ```bash
 godot --path . -- --autoplay --seed=7 --glitchless-measure=10 | grep '^{"glitchless_measure"'
 ```
 
-It works in any build, sends nothing unless sending is on, and quits when done. On a device where the player turned Glitchless off it measures nothing, and the JSON holds only an `error` that says so. The fields match the browser SDK's `glitchless_measure`:
+It works in any build, sends nothing unless sending is on, and quits when done. On a device where the player turned Glitchless off it measures nothing, and the JSON holds only an `error` that says so. Run the same seed before and after a change to compare.
+
+### What it prints
+
+The fields match the browser SDK's `glitchless_measure`:
 
 | field | |
 | --- | --- |
@@ -301,8 +315,6 @@ It works in any build, sends nothing unless sending is on, and quits when done. 
 | `memory`, `memory_delta` | objects, nodes, orphan nodes, resources, video MB and static MB, now and change over the run |
 | `new_errors`, `errors` | errors during the run, grouped, with locations |
 | `level_start`, `level_end`, `headless` | under `--headless` nothing is drawn and frames run uncapped, so frame times mean little there |
-
-Run the same seed before and after a change to compare.
 
 ## What it measures
 
@@ -361,13 +373,13 @@ So run the bots (`--autoplay --seed`) in debug builds with `--glitchless` to cat
 
 ### Crashes
 
-When Godot itself dies (a segfault in the engine or a GDExtension, a call on a typed null in a release export, the OS stopping the game for memory), no GDScript runs again, so nothing can be sent as it happens. So while a session plays, a player build keeps a small file, `user://glitchless/running.json`, and removes it whenever the game quits or closes and when it goes to the background (a phone may stop a game there, which is no crash). The next launch that finds it sends the crash: an `error` of kind `crash` and a `session_end` with reason `crash`, with the level the game was on and its last events. The session then counts as crashed in crash-free sessions.
+When Godot itself dies (a segfault in the engine or a GDExtension, a call on a typed null in a release export, the OS stopping the game for memory), no GDScript runs again, so nothing can be sent as it happens. So while a session plays, a player build keeps a small file of its own, `user://glitchless/running-<launch>.json`, says in it every few seconds that it's still running, and removes it whenever the game quits or closes and when it goes to the background (a phone may stop a game there, which is no crash). A later launch that finds it sends the crash: an `error` of kind `crash` and a `session_end` with reason `crash`, with the level the game was on and its last events. The session then counts as crashed in crash-free sessions.
 
-- **Debug builds** (debug export templates, and the editor's own binary run from a terminal) have Godot's crash handler, and what it prints is kept in `user://glitchless/crash.log` as the game dies. The message is `Program crashed with signal 11` (on Windows, `Program crashed`), `fn` and `line` are the script function that was running, and the stack holds the script's backtrace, the errors just before, and the engine's backtrace.
+- **Debug builds** (debug export templates, and the editor's own binary run from a terminal) have Godot's crash handler, and what it prints is kept in `user://glitchless/crash-<launch>.log` as the game dies. The message is `Program crashed with signal 11` (on Windows, `Program crashed`), `fn` and `line` are the script function that was running, and the stack holds the script's backtrace, the errors just before, and the engine's backtrace.
 - **Release export templates have no crash handler**, so a release build's crash leaves only the file, and the message is `The game stopped without closing`, with no function. A force quit, a kill signal (Godot doesn't handle SIGTERM, which Linux sends when logging out), a frozen game the player ended, and a flat battery all look the same, so that message counts more than crashes.
 - **In anonymous mode** the crash goes under a new session ID, as saved batches do: the session's start goes again first (`continued`), so the crash keeps its device and session type, and the part that went before stays a session of its own that never ended. Install and full mode save the session ID, so the crash joins the session it ended.
 - **No file** is kept in web exports (closing a tab is normal), on dedicated servers (they're stopped with SIGTERM), in runs from the editor (its Stop button kills the game), in sessions left out by `sample_rate`, or while the player has Glitchless off. Turning it off deletes an earlier launch's crash unread.
-- **Two copies of the game at once** on one device share the file: the second to start reports the first as crashed.
+- **Two copies of the game at once** on a desktop (bots side by side, a player who opens it twice) each keep their own file, so neither is taken for the other's crash. A launch that finds a file written moments ago can't yet tell a copy still playing from one that just crashed, so it waits until the file has gone unchanged for about 5 seconds, then sends the crash; if it closes first, the next launch sends it. A copy that freezes for that long (a long load on the main thread, a debugger) is taken for a crash. Phones and consoles run one copy at a time, so there the next launch sends the crash at once. Two copies still share the saved batches waiting to go, so either may send them; the server stores each batch once, and in anonymous mode under the session of whichever copy sent it first.
 - The platforms' own crash reports have more detail: Xcode Organizer and App Store Connect on iOS, Android vitals in the Play Console.
 
 ## Phones: background, close, offline
@@ -409,7 +421,7 @@ It isn't a profiler: it hooks no functions and runs no engine profiler. Each fra
 
 ## What goes on the wire
 
-`POST {intake}/v1/intake?token=…` with the browser SDK's envelope and `sdk: "glitchless-godot/0.7.1"`. Event types and core fields are the same; see [docs/SPEC.md](https://github.com/glitchless-gg/glitchless/blob/main/docs/SPEC.md#5-godot-sdk) for what the Godot SDK adds. The browser fields it can't fill (`geometries`, `textures`, `programs`, `page`, `loaf`) are sent as null or empty.
+`POST {intake}/v1/intake?token=…` with the browser SDK's envelope and `sdk: "glitchless-godot/0.7.2"`. Event types and core fields are the same; see [docs/SPEC.md](https://github.com/glitchless-gg/glitchless/blob/main/docs/SPEC.md#5-godot-sdk) for what the Godot SDK adds. The browser fields it can't fill (`geometries`, `textures`, `programs`, `page`, `loaf`) are sent as null or empty.
 
 ## Limits
 
